@@ -18,4 +18,8 @@ runtime/factor_lab/
 runtime/strategy_engine/
 runtime/external_sim/
 runtime/gtja191/
+runtime/amr_mvp/
+runtime/day2_factor_api/
+runtime/day2_precheck/
+runtime/day2_precheck_audit/
 .DS_Store

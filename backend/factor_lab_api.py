@@ -26,10 +26,14 @@ from research_core.factor_lab import (  # noqa: E402
 )
 from contracts.backtest import ExternalSimulationRequest  # noqa: E402
 from research_core.backtest_adapter.external_simulation import package_external_simulation  # noqa: E402
+from backend.amr import amr_bp  # noqa: E402
 
 
 app = Flask(__name__)
 CORS(app)
+
+# Register AMR factor platform Blueprint (DAY2-2)
+app.register_blueprint(amr_bp)
 
 
 def _workspace() -> FactorLabWorkspaceConfig:
