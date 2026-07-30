@@ -28,10 +28,16 @@ def _make_aligned(n_days, n_codes, horizon="1"):
     return AlignedEvaluationData(factor_id="stress", return_set_id="r1", horizon=horizon, _valid_frame=df, _all_matched_frame=df.copy())
 
 
-@pytest.mark.parametrize("scale_name,n_days,n_codes,benchmark_s", [
-    ("S", 250, 300, 30), ("M", 750, 300, 60),
-    ("L", 1000, 500, 120), ("XL", 1250, 800, 180),
-])
+@pytest.mark.parametrize(
+    "scale_name,n_days,n_codes,benchmark_s",
+    [
+        ("S", 250, 300, 30),
+        ("M", 750, 300, 60),
+        ("L", 1000, 500, 120),
+        ("XL", 1250, 800, 180),
+    ],
+    ids=["S", "M", "L", "XL"],
+)
 def test_stress_scale(scale_name, n_days, n_codes, benchmark_s):
     aligned = _make_aligned(n_days, n_codes)
     rep = AlignmentReport(factor_id="stress", factor_type="price_volume", value_scope="security_level", return_set_id="r1", horizon="1")
@@ -41,7 +47,7 @@ def test_stress_scale(scale_name, n_days, n_codes, benchmark_s):
         t0 = time.perf_counter(); r = evaluate_price_volume_security_level(aligned, rep, gate, min_cross_section_size=3); times.append(time.perf_counter() - t0)
     median_t = sorted(times)[1]
     print(f"\n[{scale_name}] rows={n_days*n_codes} median={median_t:.3f}s max={max(times):.3f}s status={r.overall_status.value}")
-    assert median_t < max(benchmark_s * 1.5, 10)
+    assert median_t < benchmark_s
 
 
 # ===================================================================
@@ -107,11 +113,18 @@ def test_dedup_100():
 # ===================================================================
 
 class TestGapProbes:
-    def test_no_official_forward_return_generator(self):
-        import importlib; assert importlib.util.find_spec("backend.amr.forward_returns") is None
+    def test_official_forward_return_generator_is_available(self):
+        import importlib
 
-    def test_no_data_leakage_detector(self):
-        import importlib; assert importlib.util.find_spec("backend.amr.leakage") is None
+        assert importlib.util.find_spec("backend.amr.forward_returns") is not None
+
+    def test_data_leakage_detector_is_available(self):
+        import importlib
+
+        assert (
+            importlib.util.find_spec("backend.amr.evaluation_leakage")
+            is not None
+        )
 
     def test_json_serializable_at_stress_scale(self):
         from backend.amr.evaluation_core import SecurityLevelEvaluationResult, EvaluationStatus, DailyICResult

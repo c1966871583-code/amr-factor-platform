@@ -1,0 +1,103 @@
+name: AMR CI
+
+"on":
+  pull_request:
+    paths:
+      - "backend/amr/**"
+      - "backend/factor_lab_api.py"
+      - "tests/test_amr_*.py"
+      - "tests/test_manual_csv_provider.py"
+      - "tests/performance/amr_price_volume_*.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/amr/**"
+      - "backend/factor_lab_api.py"
+      - "tests/test_amr_*.py"
+      - "tests/test_manual_csv_provider.py"
+      - "tests/performance/amr_price_volume_*.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      performance_scale:
+        description: Price-volume performance scale
+        required: true
+        default: S
+        type: choice
+        options:
+          - S
+          - M
+          - L
+          - XL
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amr-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: AMR Owned Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync locked dependencies
+        run: uv sync --frozen
+
+      - name: Run AMR correctness lint
+        run: |
+          uv run --frozen ruff check \
+            backend/amr \
+            backend/factor_lab_api.py \
+            tests/test_amr_*.py \
+            tests/test_manual_csv_provider.py \
+            tests/performance/amr_price_volume_*.py \
+            --select E9,F63,F7,F82 \
+            --no-cache
+
+      - name: Run AMR test suite
+        run: |
+          uv run --frozen python -m pytest \
+            tests/test_amr_*.py \
+            tests/test_manual_csv_provider.py \
+            -q \
+            -p no:cacheprovider
+
+      - name: Run PR and push performance check
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          uv run --frozen python -m pytest \
+            "tests/performance/amr_price_volume_stress.py::test_stress_scale[S]" \
+            "tests/performance/amr_price_volume_stress.py::TestGapProbes" \
+            -q \
+            -p no:cacheprovider
+
+      - name: Run selected manual performance check
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          AMR_PERFORMANCE_SCALE: ${{ inputs.performance_scale }}
+        run: |
+          uv run --frozen python -m pytest \
+            "tests/performance/amr_price_volume_stress.py::test_stress_scale[${AMR_PERFORMANCE_SCALE}]" \
+            "tests/performance/amr_price_volume_stress.py::TestGapProbes" \
+            -q \
+            -p no:cacheprovider

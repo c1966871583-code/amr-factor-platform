@@ -468,7 +468,7 @@ def align_price_volume_bundle(
             return_set_id=fr.return_set_id,
             horizon=horizon,
             _valid_frame=out,
-            _all_matched_frame=both[both_mask][["date", "code", "factor_value", "forward_return"]].copy(),
+            _all_matched_frame=both[["date", "code", "factor_value", "forward_return"]].copy(),
         )
 
     return aligned, report, gate

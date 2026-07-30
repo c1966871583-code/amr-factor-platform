@@ -1,0 +1,52 @@
+name: AMR Check
+
+on:
+  pull_request:
+    paths:
+      - "backend/amr/**"
+      - "backend/factor_lab_api.py"
+      - "common/paths.py"
+      - "tests/test_amr_*.py"
+      - "tests/performance/amr_*.py"
+      - "requirements-factor-lab.txt"
+      - ".github/workflows/amr-check.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/amr/**"
+      - "backend/factor_lab_api.py"
+      - "common/paths.py"
+      - "tests/test_amr_*.py"
+      - "tests/performance/amr_*.py"
+      - "requirements-factor-lab.txt"
+      - ".github/workflows/amr-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  amr-test:
+    name: AMR Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: python -m pip install numpy pandas scipy Flask flask-cors pytest -q
+
+      - name: Run AMR tests
+        run: python -m pytest tests/test_amr_*.py -v --tb=short

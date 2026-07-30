@@ -1,5 +1,7 @@
 """P0-4A-STEP1: Tests for evaluation alignment and gating."""
 
+import warnings
+
 import pandas as pd
 import pytest
 
@@ -118,6 +120,50 @@ class TestHappyPath:
         df = a.get_valid_frame()
         df.iloc[0, 3] = 999
         assert a.get_valid_frame().iloc[0, 3] != 999
+
+    def test_matched_frames_preserve_semantics_without_reindex_warning(self):
+        fv = _pv(
+            date=["2016-01-04"] * 4,
+            code=["A", "C", "D", "X"],
+            factor_value=[1.0, 2.0, 3.0, 4.0],
+        )
+        fr = _ret(
+            date=["2016-01-04"] * 4,
+            code=["A", "B", "C", "D"],
+            horizon=[1] * 4,
+            forward_return=[0.1, 0.2, float("nan"), 0.4],
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            aligned, report, gate = align_price_volume_bundle(_bun(fv=fv, fr=fr), horizon="1")
+
+        assert aligned is not None
+        assert gate.overall_status == GateStatus.READY
+        assert report.key_matched_rows == 3
+        assert report.valid_pair_rows == 2
+        assert report.unmatched_factor_rows == 1
+        assert report.unmatched_return_rows == 1
+
+        expected_all = pd.DataFrame(
+            {
+                "date": ["2016-01-04"] * 3,
+                "code": ["A", "C", "D"],
+                "factor_value": [1.0, 2.0, 3.0],
+                "forward_return": [0.1, float("nan"), 0.4],
+            }
+        )
+        pd.testing.assert_frame_equal(
+            aligned.get_all_matched_frame().reset_index(drop=True),
+            expected_all,
+        )
+
+        expected_valid = expected_all.loc[[0, 2]].reset_index(drop=True)
+        expected_valid["horizon"] = "1"
+        pd.testing.assert_frame_equal(
+            aligned.get_valid_frame().reset_index(drop=True),
+            expected_valid,
+        )
 
 
 # ===================================================================
