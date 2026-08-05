@@ -1,15 +1,18 @@
 """P0-4B-STEP4: Core IC evaluation with quantile return integration."""
 
 from __future__ import annotations
+
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+
 import numpy as np
 import pandas as pd
 from scipy.stats import pearsonr, spearmanr
 
-from .evaluation_alignment import AlignedEvaluationData, AlignmentReport, GateResult, GateStatus
+from .evaluation_alignment import (
+    GateStatus,
+)
 from .evaluation_group_returns import (
     DailyGroupReturnResult,
     evaluate_group_returns,
@@ -113,6 +116,7 @@ def evaluate_price_volume_security_level(
     quantiles=5,
     stability_window=60,
     stability_step=20,
+    allowed_factor_types=("price_volume",),
 ):
     quantile_count = validate_quantiles(quantiles)
     fid = alignment_report.factor_id
@@ -120,7 +124,7 @@ def evaluate_price_volume_security_level(
     if aligned is not None and aligned.factor_id != fid: return _not_run(fid, alignment_report, "FACTOR_ID_MISMATCH_ALIGNED", gate_result, quantile_count)
     if aligned is not None and aligned.return_set_id != alignment_report.return_set_id: return _not_run(fid, alignment_report, "RETURN_SET_ID_MISMATCH", gate_result, quantile_count)
     if aligned is not None and aligned.horizon != alignment_report.horizon: return _not_run(fid, alignment_report, "HORIZON_MISMATCH", gate_result, quantile_count)
-    if alignment_report.factor_type not in ("price_volume",): return _not_applicable(fid, alignment_report, f"factor_type={alignment_report.factor_type}", gate_result, quantile_count)
+    if alignment_report.factor_type not in allowed_factor_types: return _not_applicable(fid, alignment_report, f"factor_type={alignment_report.factor_type}", gate_result, quantile_count)
     if alignment_report.value_scope not in ("security_level",): return _not_applicable(fid, alignment_report, f"value_scope={alignment_report.value_scope}", gate_result, quantile_count)
     gs = gate_result.overall_status; gate_codes = [e.code for e in gate_result.errors] + [w.code for w in gate_result.warnings]
     if gs in (GateStatus.BLOCKED, GateStatus.NOT_RUN): return _not_run(fid, alignment_report, f"gate_status={gs.value}", gate_result, quantile_count)
@@ -139,10 +143,14 @@ def evaluate_price_volume_security_level(
         elif _nunique(sfr) <= 1: codes.append("CONSTANT_RETURN_CROSS_SECTION"); ev = False
         else:
             try: r = spearmanr(sfv, sfr); r_ic = float(r.correlation) if np.isfinite(r.correlation) else None
-            except Exception: r_ic = None; codes.append("SPEARMAN_ERROR")
+            except (TypeError, ValueError, RuntimeError):
+                r_ic = None
+                codes.append("SPEARMAN_ERROR")
             if r_ic is None and "SPEARMAN_ERROR" not in codes: codes.append("NONFINITE_RANK_IC")
             try: p = pearsonr(sfv, sfr); p_ic = float(p.statistic) if np.isfinite(p.statistic) else None
-            except Exception: p_ic = None; codes.append("PEARSON_ERROR")
+            except (TypeError, ValueError, RuntimeError):
+                p_ic = None
+                codes.append("PEARSON_ERROR")
             if p_ic is None and "PEARSON_ERROR" not in codes: codes.append("NONFINITE_PEARSON_IC")
             if r_ic is None and p_ic is None: ev = False; codes.append("NO_VALID_IC_FOR_DATE")
             else:

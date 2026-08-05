@@ -7,25 +7,35 @@ factor values and never executes factor formulas or user-submitted code.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
-from typing import Any, Iterable
+from typing import Any
 
 import pandas as pd
 
 from .evaluation_alignment import (
     AlignmentReport,
     GateResult,
+    GateStatus,
     GateThresholds,
     align_price_volume_bundle,
 )
 from .evaluation_core import (
+    EvaluationStatus,
     SecurityLevelEvaluationResult,
     evaluate_price_volume_security_level,
+)
+from .evaluation_financial import (
+    FinancialEvaluationConfig,
+    FinancialFormationContext,
+    FinancialTimingAudit,
+    align_financial_bundle,
 )
 from .evaluation_input_contract import (
     EvaluationInputBundle,
     FactorRecord,
+    FactorType,
     ForwardReturnBatch,
     PriceVolumeBatch,
 )
@@ -93,6 +103,113 @@ class PriceVolumeEvaluationPipelineResult:
                 self.leakage.to_dict() if self.leakage is not None else None
             ),
         }
+
+
+@dataclass(frozen=True)
+class UnifiedEvaluationRun:
+    """Result envelope for dispatching a frozen AMR input bundle."""
+
+    alignment_report: AlignmentReport
+    gate_result: GateResult
+    evaluation_result: SecurityLevelEvaluationResult
+    financial_timing_audit: FinancialTimingAudit | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "alignment_report": {
+                name: getattr(self.alignment_report, name)
+                for name in self.alignment_report.__dataclass_fields__
+            },
+            "gate_status": self.gate_result.overall_status.value,
+            "evaluation_result": self.evaluation_result.to_dict(),
+            "financial_timing_audit": (
+                self.financial_timing_audit.to_dict()
+                if self.financial_timing_audit is not None
+                else None
+            ),
+        }
+
+
+def evaluate_bundle(
+    bundle: EvaluationInputBundle,
+    *,
+    horizon: str,
+    financial_config: FinancialEvaluationConfig | None = None,
+    financial_formation_context: FinancialFormationContext | None = None,
+    min_cross_section_size: int = 5,
+    quantiles: int = 5,
+    stability_window: int = 60,
+    stability_step: int = 20,
+) -> UnifiedEvaluationRun:
+    """Dispatch one frozen input bundle without changing existing semantics."""
+
+    factor_type = bundle.factor_record.factor_type
+    if factor_type is FactorType.PRICE_VOLUME:
+        aligned, report, gate = align_price_volume_bundle(
+            bundle,
+            horizon=horizon,
+        )
+        result = evaluate_price_volume_security_level(
+            aligned,
+            report,
+            gate,
+            min_cross_section_size=min_cross_section_size,
+            quantiles=quantiles,
+            stability_window=stability_window,
+            stability_step=stability_step,
+        )
+        return UnifiedEvaluationRun(report, gate, result)
+
+    if factor_type is FactorType.FINANCIAL:
+        policy = financial_config or FinancialEvaluationConfig()
+        aligned, report, gate, audit = align_financial_bundle(
+            bundle,
+            horizon=horizon,
+            config=policy,
+            formation_context=financial_formation_context,
+        )
+        result = evaluate_price_volume_security_level(
+            aligned,
+            report,
+            gate,
+            min_cross_section_size=policy.min_cross_section_size,
+            quantiles=policy.quantiles,
+            stability_window=policy.stability_window,
+            stability_step=policy.stability_step,
+            allowed_factor_types=("financial",),
+        )
+        return UnifiedEvaluationRun(report, gate, result, audit)
+
+    report = AlignmentReport(
+        factor_id=bundle.factor_record.factor_id,
+        factor_type=factor_type.value,
+        value_scope=bundle.factor_record.value_scope.value,
+        return_set_id=(
+            bundle.forward_returns.return_set_id
+            if bundle.forward_returns is not None
+            else None
+        ),
+        horizon=horizon,
+    )
+    gate = GateResult(
+        factor_id=bundle.factor_record.factor_id,
+        overall_status=GateStatus.NOT_APPLICABLE,
+        not_run_reasons={
+            "cross_sectional_evaluation": f"factor_type={factor_type.value}"
+        },
+        alignment_report=report,
+    )
+    result = SecurityLevelEvaluationResult(
+        factor_id=bundle.factor_record.factor_id,
+        return_set_id=report.return_set_id,
+        horizon=horizon,
+        factor_type=factor_type.value,
+        value_scope=bundle.factor_record.value_scope.value,
+        overall_status=EvaluationStatus.NOT_APPLICABLE,
+        issue_codes=[f"factor_type={factor_type.value}"],
+        gate_status=gate.overall_status.value,
+    )
+    return UnifiedEvaluationRun(report, gate, result)
 
 
 def run_price_volume_evaluation(
